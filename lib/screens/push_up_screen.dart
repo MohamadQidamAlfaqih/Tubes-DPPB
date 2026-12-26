@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
-import '../widgets/info_badge.dart';
+import '../models/push_up_model.dart';
+import '../services/push_up_service.dart';
+import '../widgets/bottom_nav_bar.dart';
+import '../widgets/confirm_dialog.dart';
+import '../widgets/loading_widget.dart';
 
 class PushUpScreen extends StatefulWidget {
   const PushUpScreen({super.key});
@@ -9,329 +13,355 @@ class PushUpScreen extends StatefulWidget {
 }
 
 class _PushUpScreenState extends State<PushUpScreen> {
-  static const Color _hijauUtama = Color(0xFF0A6A2C);
-  static const Color _hijauMuda = Color(0xFFE3F5E7);
-  static const Color _latarHalaman = Color(0xFFF1F8F2);
+  final PushUpService _service = PushUpService();
+  List<PushUpModel> _items = [];
+  bool _isLoading = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
-  // State pilihan user
-  int _ototTerpilih = 0;
-  String _kesulitanTerpilih = 'Sedang';
-  String _peralatanTerpilih = 'Tanpa Alat';
-  bool _sudahInitArg = false;
-
-  final _daftarOtot = [
-    {'nama': 'Dada', 'peran': 'Primary'},
-    {'nama': 'Bahu', 'peran': 'Secondary'},
-    {'nama': 'Trisep', 'peran': 'Secondary'},
-  ];
-
-  final _daftarKesulitan = [
-    {
-      'label': 'Normal',
-      'deskripsi': 'Tempo santai, cocok untuk pemanasan & fokus teknik',
-      'ikon': Icons.sentiment_satisfied_rounded,
-    },
-    {
-      'label': 'Sedang',
-      'deskripsi': 'Intensitas seimbang untuk latihan rutin harian',
-      'ikon': Icons.speed_rounded,
-    },
-    {
-      'label': 'Sulit',
-      'deskripsi': 'Tempo intens & volume tinggi untuk tantangan ekstra',
-      'ikon': Icons.local_fire_department_rounded,
-    },
-  ];
-
-  final _daftarPeralatan = [
-    {
-      'label': 'Tanpa Alat',
-      'deskripsi': 'Murni berat badan sendiri (bodyweight)',
-      'ikon': Icons.accessibility_new_rounded,
-    },
-    {
-      'label': 'Matras Yoga',
-      'deskripsi': 'Alas nyaman untuk melindungi siku & punggung',
-      'ikon': Icons.layers_rounded,
-    },
-    {
-      'label': 'Dumbbell',
-      'deskripsi': 'Tambahan beban untuk variasi kekuatan otot',
-      'ikon': Icons.fitness_center_rounded,
-    },
-    {
-      'label': 'Pull Up Bar',
-      'deskripsi': 'Palang gantung untuk latihan tarik & tubuh atas',
-      'ikon': Icons.height_rounded,
-    },
-  ];
+  static const String _bannerUrl =
+      'https://placehold.co/800x450/0B6B3A/FFFFFF.png?text=Push+Up';
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_sudahInitArg) return;
-    _sudahInitArg = true;
+  void initState() {
+    super.initState();
+    _loadData();
+  }
 
-    final Object? arg = ModalRoute.of(context)?.settings.arguments;
-    if (arg is Map) {
-      final String kesulitanAwal =
-          arg['kesulitan']?.toString().toLowerCase() ?? '';
-      if (kesulitanAwal == 'pemula' || kesulitanAwal == 'normal') {
-        _kesulitanTerpilih = 'Normal';
-      } else if (kesulitanAwal == 'menengah' || kesulitanAwal == 'sedang') {
-        _kesulitanTerpilih = 'Sedang';
-      } else if (kesulitanAwal == 'sulit') {
-        _kesulitanTerpilih = 'Sulit';
-      }
-
-      final String alatAwal =
-          arg['peralatan']?.toString().toLowerCase() ?? '';
-      if (alatAwal.contains('dumbbell')) {
-        _peralatanTerpilih = 'Dumbbell';
-      } else if (alatAwal.contains('pull')) {
-        _peralatanTerpilih = 'Pull Up Bar';
-      } else if (alatAwal.contains('matras')) {
-        _peralatanTerpilih = 'Matras Yoga';
-      } else {
-        _peralatanTerpilih = 'Tanpa Alat';
-      }
+  void _goBack() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacementNamed(context, '/exercise');
     }
   }
 
-  void _tampilkanPesan(String pesan) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(pesan)));
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor:
+        isError ? const Color(0xFFDC2626) : const Color(0xFF0B6B3A),
+      ),
+    );
   }
 
-  void _bukaPilihan(bool adalahKesulitan) {
-    final String judulSheet = adalahKesulitan
-        ? 'Pilih Tingkat Kesulitan'
-        : 'Pilih Peralatan';
-    final daftar = adalahKesulitan ? _daftarKesulitan : _daftarPeralatan;
-    final String nilaiAktif =
-    adalahKesulitan ? _kesulitanTerpilih : _peralatanTerpilih;
+  Future<void> _loadData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      final data = await _service.getAll();
+      if (!mounted) return;
+      setState(() => _items = data);
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      setState(() => _errorMessage = msg);
+      _showSnackBar(msg, isError: true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
 
-    showModalBottomSheet(
+  Future<void> _openForm({PushUpModel? existing}) async {
+    final result = await showDialog<PushUpModel>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      builder: (_) => _PushUpFormDialog(existing: existing),
+    );
+    if (result == null) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      if (existing == null) {
+        await _service.create(result);
+        _showSnackBar('Riwayat Push Up berhasil ditambahkan.');
+      } else {
+        await _service.update(existing.id, result);
+        _showSnackBar('Riwayat Push Up berhasil diubah.');
+      }
+      await _loadData();
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _deleteItem(PushUpModel item) async {
+    final confirmed = await showConfirmDialog(
+      context: context,
+      title: 'Hapus Riwayat',
+      content: 'Yakin ingin menghapus "${item.namaLatihan}"?',
+    );
+    if (!confirmed) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await _service.delete(item.id);
+      _showSnackBar('Riwayat Push Up berhasil dihapus.');
+      await _loadData();
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _showDetail(PushUpModel item) async {
+    try {
+      final detail = await _service.getById(item.id);
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(detail.namaLatihan),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Repetisi: ${detail.jumlahRepetisi}x'),
+              Text('Set: ${detail.jumlahSet} set'),
+              Text('Durasi: ${detail.durasiDetik} detik'),
+              const SizedBox(height: 8),
+              Text('Catatan: ${detail.catatan.isEmpty ? '-' : detail.catatan}'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Tutup'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showSnackBar(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4FAF5),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF4FAF5),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Color(0xFF0B6B3A)),
+          onPressed: _goBack,
+        ),
+        title: const Text(
+          'HIDUP SEHAT',
+          style: TextStyle(
+            color: Color(0xFF1F2937),
+            fontWeight: FontWeight.bold,
+            fontSize: 16,
+            letterSpacing: 1,
+          ),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              onTap: () => Navigator.pushNamed(context, '/profile'),
+              child: const CircleAvatar(
+                radius: 15,
+                backgroundColor: Color(0xFF0B6B3A),
+                child: Icon(Icons.person, color: Colors.white, size: 18),
+              ),
+            ),
+          ),
+        ],
       ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  judulSheet,
-                  style: const TextStyle(
-                    fontSize: 16,
+                const Text(
+                  'Push Up',
+                  style: TextStyle(
+                    fontSize: 24,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                    color: Color(0xFF111827),
                   ),
                 ),
-                const SizedBox(height: 12),
-                ...daftar.map((item) {
-                  final String label = item['label'].toString();
-                  final String deskripsi = item['deskripsi'].toString();
-                  final IconData ikon = item['ikon'] as IconData;
-                  final bool aktif = label == nilaiAktif;
-
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Material(
-                      color: aktif ? _hijauMuda : Colors.white,
-                      clipBehavior: Clip.antiAlias,
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _buildTag('STRENGTH', const Color(0xFFDCFCE7), const Color(0xFF0B6B3A)),
+                    _buildTag('BODYWEIGHT', const Color(0xFFE5EFE8), const Color(0xFF374151)),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _buildBanner(),
+                const SizedBox(height: 18),
+                const Text(
+                  'OTOT YANG DILATIH',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4B5563),
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _buildMuscleBox('Dada', 'Pectoralis', true)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildMuscleBox('Bahu', 'Deltoid', false)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildMuscleBox('Trisep', 'Triceps', false)),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'INSTRUKSI LANGKAH-DEMI-LANGKAH',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4B5563),
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildStepCard(
+                  '01',
+                  'Posisi Awal',
+                  'Mulai dalam posisi plank dengan tangan sedikit lebih lebar dari bahu dan tubuh lurus.',
+                ),
+                _buildStepCard(
+                  '02',
+                  'Turunkan Tubuh',
+                  'Tekuk siku perlahan hingga dada hampir menyentuh lantai, jaga punggung tetap lurus.',
+                ),
+                _buildStepCard(
+                  '03',
+                  'Dorong Ke Atas',
+                  'Buang napas dan dorong tubuh kembali ke posisi awal tanpa mengunci siku terlalu keras.',
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _buildInfoBox('TINGKAT', 'Menengah')),
+                    const SizedBox(width: 10),
+                    Expanded(child: _buildInfoBox('PERALATAN', 'Tanpa Alat')),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0B6B3A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: aktif
-                              ? const Color(0xFF86EFAC)
-                              : Colors.grey.shade200,
-                          width: aktif ? 1.5 : 1,
-                        ),
-                      ),
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          radius: 18,
-                          backgroundColor: aktif ? _hijauUtama : _hijauMuda,
-                          child: Icon(
-                            ikon,
-                            size: 18,
-                            color: aktif ? Colors.white : _hijauUtama,
-                          ),
-                        ),
-                        title: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: aktif ? _hijauUtama : Colors.black87,
-                          ),
-                        ),
-                        subtitle: Text(
-                          deskripsi,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
-                        trailing: Icon(
-                          aktif
-                              ? Icons.check_circle_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          color: aktif ? _hijauUtama : Colors.grey.shade400,
-                          size: 20,
-                        ),
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          setState(() {
-                            if (adalahKesulitan) {
-                              _kesulitanTerpilih = label;
-                            } else {
-                              _peralatanTerpilih = label;
-                            }
-                          });
-                          _tampilkanPesan(
-                            adalahKesulitan
-                                ? 'Kesulitan diubah ke: $label'
-                                : 'Peralatan diubah ke: $label',
-                          );
-                        },
                       ),
                     ),
-                  );
-                }),
+                    onPressed: () => _openForm(),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text(
+                      'MULAI LATIHAN',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Riwayat Push Up',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF111827),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Muat ulang',
+                      onPressed: _loadData,
+                      icon: const Icon(Icons.refresh, color: Color(0xFF0B6B3A)),
+                    ),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () => _openForm(),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Tambah'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _buildCrudList(),
               ],
             ),
           ),
-        );
-      },
-    );
-  }
-
-  void _konfirmasiLogout() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Keluar Akun'),
-        content: const Text('Yakin mau keluar dari aplikasi?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              Navigator.pushReplacementNamed(context, '/login');
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _hijauUtama,
-              foregroundColor: Colors.white,
+          if (_isSubmitting)
+            Container(
+              color: Colors.black26,
+              child: const LoadingWidget(message: 'Menyimpan perubahan...'),
             ),
-            child: const Text('Keluar'),
-          ),
         ],
       ),
+      bottomNavigationBar: const AppBottomNavBar(currentIndex: 1),
     );
   }
 
-  void _konfirmasiMulaiLatihan(String judul) {
-    final String namaOtot = _daftarOtot[_ototTerpilih]['nama'] ?? '';
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Mulai $judul?'),
-        content: Text(
-          'Fokus otot: $namaOtot\n'
-              'Kesulitan: $_kesulitanTerpilih\n'
-              'Peralatan: $_peralatanTerpilih\n\n'
-              'Pastikan pemanasan sudah cukup. Tandai latihan ini selesai?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context, true);
-              } else {
-                _tampilkanPesan(
-                  'Latihan $judul ($namaOtot - $_kesulitanTerpilih) selesai!',
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _hijauUtama,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Selesai'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _kartuOtot(
-      String nama,
-      String peran,
-      bool dipilih,
-      VoidCallback onTap,
-      ) {
+  Widget _buildBanner() {
     return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: dipilih ? _hijauMuda : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: dipilih ? const Color(0xFF86EFAC) : Colors.grey.shade200,
-            width: dipilih ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
+      onTap: () => _openForm(),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            Text(
-              nama,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: dipilih ? _hijauUtama : Colors.black87,
+            Image.network(
+              _bannerUrl,
+              width: double.infinity,
+              height: 185,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, progress) {
+                if (progress == null) return child;
+                return Container(
+                  height: 185,
+                  color: const Color(0xFFDCFCE7),
+                  child: const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF0B6B3A)),
+                  ),
+                );
+              },
+              errorBuilder: (context, error, stackTrace) => Container(
+                height: 185,
+                width: double.infinity,
+                color: const Color(0xFF0B6B3A),
+                child: const Icon(Icons.fitness_center, color: Colors.white54, size: 56),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              peran,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                color: dipilih ? _hijauUtama : Colors.grey.shade600,
-              ),
+            CircleAvatar(
+              radius: 26,
+              backgroundColor: Colors.white.withValues(alpha: 0.9),
+              child: const Icon(Icons.play_arrow, color: Color(0xFF0B6B3A), size: 32),
             ),
           ],
         ),
@@ -339,14 +369,58 @@ class _PushUpScreenState extends State<PushUpScreen> {
     );
   }
 
-  Widget _kartuLangkah(String nomor, String judul, String deskripsi) {
+  Widget _buildTag(String label, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg),
+      ),
+    );
+  }
+
+  Widget _buildMuscleBox(String title, String subtitle, bool highlight) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+      decoration: BoxDecoration(
+        color: highlight ? const Color(0xFFDCFCE7) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: highlight ? const Color(0xFF86EFAC) : const Color(0xFFE5EFE8),
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: highlight ? const Color(0xFF0B6B3A) : const Color(0xFF1F2937),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepCard(String number, String title, String desc) {
     return Card(
-      color: Colors.white,
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
+      color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Colors.grey.shade200),
+        side: const BorderSide(color: Color(0xFFE5EFE8)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -354,11 +428,11 @@ class _PushUpScreenState extends State<PushUpScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              nomor,
+              number,
               style: const TextStyle(
-                fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: _hijauUtama,
+                fontSize: 14,
+                color: Color(0xFF0B6B3A),
               ),
             ),
             const SizedBox(width: 12),
@@ -367,20 +441,20 @@ class _PushUpScreenState extends State<PushUpScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    judul,
+                    title,
                     style: const TextStyle(
-                      fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: Colors.black87,
+                      fontSize: 14,
+                      color: Color(0xFF111827),
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    deskripsi,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey.shade700,
-                      height: 1.4,
+                    desc,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF4B5563),
+                      height: 1.35,
                     ),
                   ),
                 ],
@@ -392,349 +466,288 @@ class _PushUpScreenState extends State<PushUpScreen> {
     );
   }
 
-  Widget _kartuInfo(String label, String nilai, VoidCallback onTap) {
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
+  Widget _buildInfoBox(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.shade200),
+        border: Border.all(color: const Color(0xFFE5EFE8)),
       ),
-      child: InkWell(
-        onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF6B7280),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF111827),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCrudList() {
+    if (_isLoading) {
+      return const LoadingWidget(message: 'Mengambil riwayat Push Up...');
+    }
+    if (_errorMessage != null) {
+      return Card(
+        elevation: 0,
+        color: const Color(0xFFFEF2F2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
+          padding: const EdgeInsets.all(16),
+          child: Column(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey.shade600,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      nilai,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: Colors.grey.shade500,
-                size: 20,
-              ),
+              const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 32),
+              const SizedBox(height: 8),
+              Text(_errorMessage!, textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              OutlinedButton(onPressed: _loadData, child: const Text('Coba Lagi')),
             ],
           ),
         ),
+      );
+    }
+    if (_items.isEmpty) {
+      return Card(
+        elevation: 0,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Color(0xFFE5EFE8)),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(
+            child: Text(
+              'Belum ada riwayat Push Up. Tekan "+ Tambah" untuk mencatat.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Color(0xFF6B7280)),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: _items.length,
+      itemBuilder: (context, index) {
+        final item = _items[index];
+        return Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFFE5EFE8)),
+          ),
+          child: ListTile(
+            onTap: () => _showDetail(item),
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFFDCFCE7),
+              child: Icon(Icons.fitness_center, color: Color(0xFF0B6B3A), size: 20),
+            ),
+            title: Text(
+              item.namaLatihan,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              '${item.jumlahSet} set x ${item.jumlahRepetisi} rep • ${item.durasiDetik} dtk',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Ubah',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.edit, color: Color(0xFF0B6B3A), size: 20),
+                  onPressed: () => _openForm(existing: item),
+                ),
+                IconButton(
+                  tooltip: 'Hapus',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.delete_outline, color: Color(0xFFDC2626), size: 20),
+                  onPressed: () => _deleteItem(item),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PushUpFormDialog extends StatefulWidget {
+  final PushUpModel? existing;
+
+  const _PushUpFormDialog({this.existing});
+
+  @override
+  State<_PushUpFormDialog> createState() => _PushUpFormDialogState();
+}
+
+class _PushUpFormDialogState extends State<_PushUpFormDialog> {
+  late final TextEditingController _namaCtrl;
+  late final TextEditingController _repCtrl;
+  late final TextEditingController _setCtrl;
+  late final TextEditingController _durasiCtrl;
+  late final TextEditingController _catatanCtrl;
+  String? _validationError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _namaCtrl = TextEditingController(text: e?.namaLatihan ?? 'Push Up Pagi');
+    _repCtrl = TextEditingController(text: e?.jumlahRepetisi.toString() ?? '15');
+    _setCtrl = TextEditingController(text: e?.jumlahSet.toString() ?? '3');
+    _durasiCtrl = TextEditingController(text: e?.durasiDetik.toString() ?? '120');
+    _catatanCtrl = TextEditingController(text: e?.catatan ?? '');
+  }
+
+  @override
+  void dispose() {
+    _namaCtrl.dispose();
+    _repCtrl.dispose();
+    _setCtrl.dispose();
+    _durasiCtrl.dispose();
+    _catatanCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final nama = _namaCtrl.text.trim();
+    final rep = int.tryParse(_repCtrl.text.trim()) ?? 0;
+    final setCount = int.tryParse(_setCtrl.text.trim()) ?? 0;
+    final durasi = int.tryParse(_durasiCtrl.text.trim()) ?? 0;
+
+    if (nama.isEmpty || rep <= 0 || setCount <= 0 || durasi <= 0) {
+      setState(() {
+        _validationError =
+        'Nama wajib diisi; repetisi, set, dan durasi harus lebih dari 0.';
+      });
+      return;
+    }
+
+    Navigator.pop(
+      context,
+      PushUpModel(
+        id: widget.existing?.id ?? 0,
+        namaLatihan: nama,
+        jumlahRepetisi: rep,
+        jumlahSet: setCount,
+        durasiDetik: durasi,
+        catatan: _catatanCtrl.text.trim(),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final Object? arg = ModalRoute.of(context)?.settings.arguments;
-    final Map data = arg is Map ? arg : {};
-
-    final String judul = data['judul']?.toString() ?? 'Push Up';
-    final String kategori = data['kategori']?.toString() ?? 'STRENGTH';
-    final String tagKedua = _peralatanTerpilih == 'Tanpa Alat'
-        ? 'BODYWEIGHT'
-        : _peralatanTerpilih.toUpperCase();
-
-    return Scaffold(
-      backgroundColor: _latarHalaman,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: _hijauUtama),
-          onPressed: () {
-            if (Navigator.canPop(context)) {
-              Navigator.pop(context);
-            } else {
-              Navigator.pushReplacementNamed(context, '/exercise');
-            }
-          },
-        ),
-        title: const Text(
-          'HIDUP SEHAT',
-          style: TextStyle(
-            color: Colors.black87,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1,
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: GestureDetector(
-              onTap: _konfirmasiLogout,
-              child: ClipOval(
-                child: Image.network(
-                  'https://i.pravatar.cc/100?img=12',
-                  width: 34,
-                  height: 34,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const CircleAvatar(
-                      radius: 17,
-                      backgroundColor: _hijauMuda,
-                      child: Icon(Icons.person, color: _hijauUtama, size: 20),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+    final isEdit = widget.existing != null;
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(isEdit ? 'Ubah Riwayat Push Up' : 'Tambah Riwayat Push Up'),
+      content: SingleChildScrollView(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Judul Gerakan
-            Text(
-              judul,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // Badge Kategori & Peralatan
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                InfoBadge(teks: kategori),
-                InfoBadge(
-                  teks: tagKedua,
-                  warnaLatar: Colors.grey.shade200,
-                  warnaTeks: Colors.grey.shade700,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Preview Video
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    height: 185,
-                    width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF1E293B),
-                    ),
-                    child: Icon(
-                      Icons.fitness_center,
-                      size: 64,
-                      color: Colors.white.withValues(alpha: 0.18),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () =>
-                        _tampilkanPesan('Memutar video panduan $judul'),
-                    child: Container(
-                      width: 54,
-                      height: 54,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: _hijauUtama,
-                        size: 32,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Otot Yang Dilatih
-            Text(
-              'OTOT YANG DILATIH',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey.shade700,
-                letterSpacing: 0.6,
+            TextField(
+              controller: _namaCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Nama Latihan',
+                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
-                for (int i = 0; i < _daftarOtot.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: _kartuOtot(
-                      _daftarOtot[i]['nama'] ?? '',
-                      _daftarOtot[i]['peran'] ?? '',
-                      _ototTerpilih == i,
-                          () {
-                        setState(() {
-                          _ototTerpilih = i;
-                        });
-                        _tampilkanPesan(
-                          'Fokus otot dipilih: ${_daftarOtot[i]['nama']} (${_daftarOtot[i]['peran']})',
-                        );
-                      },
+                Expanded(
+                  child: TextField(
+                    controller: _repCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Repetisi',
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _setCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Set',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 20),
-
-            // Instruksi Langkah-Demi-Langkah
-            Text(
-              'INSTRUKSI LANGKAH-DEMI-LANGKAH',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey.shade700,
-                letterSpacing: 0.6,
+            const SizedBox(height: 10),
+            TextField(
+              controller: _durasiCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Durasi (detik)',
+                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
-            _kartuLangkah(
-              '01',
-              'Posisi Awal',
-              'Mulailah dengan posisi plank, tangan diletakkan sedikit lebih lebar dari lebar bahu.',
-            ),
-            _kartuLangkah(
-              '02',
-              'Turunkan Tubuh',
-              'Turunkan tubuh Anda sampai dada hampir menyentuh lantai sambil menjaga punggung tetap lurus.',
-            ),
-            _kartuLangkah(
-              '03',
-              'Dorong Ke Atas',
-              'Hembuskan napas saat Anda mendorong tubuh kembali ke posisi awal dengan tangan Anda.',
-            ),
-            const SizedBox(height: 8),
-
-            // Kartu Kesulitan & Peralatan (bisa di-tap)
-            Row(
-              children: [
-                Expanded(
-                  child: _kartuInfo(
-                    'KESULITAN',
-                    _kesulitanTerpilih,
-                        () => _bukaPilihan(true),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _kartuInfo(
-                    'PERALATAN',
-                    _peralatanTerpilih,
-                        () => _bukaPilihan(false),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Tombol Mulai Latihan
-            SizedBox(
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => _konfirmasiMulaiLatihan(judul),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _hijauUtama,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'MULAI LATIHAN',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Icon(Icons.bolt, size: 18),
-                  ],
-                ),
+            TextField(
+              controller: _catatanCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Catatan (opsional)',
+                border: OutlineInputBorder(),
               ),
             ),
+            if (_validationError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _validationError!,
+                style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
+              ),
+            ],
           ],
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 1,
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white,
-        selectedItemColor: _hijauUtama,
-        unselectedItemColor: Colors.grey.shade600,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        onTap: (index) {
-          if (index == 0) {
-            Navigator.pushReplacementNamed(context, '/dashboard');
-          } else if (index == 1) {
-            Navigator.pushReplacementNamed(context, '/exercise');
-          } else if (index == 2) {
-            _tampilkanPesan('Halaman Weather belum tersedia');
-          } else if (index == 3) {
-            _tampilkanPesan('Halaman Schedule belum tersedia');
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.grid_view_rounded),
-            label: 'Dashboard',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0B6B3A),
+            foregroundColor: Colors.white,
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.fitness_center),
-            label: 'Exercise',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.cloud_outlined),
-            label: 'Weather',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today_outlined),
-            label: 'Schedule',
-          ),
-        ],
-      ),
+          onPressed: _submit,
+          child: Text(isEdit ? 'Simpan' : 'Tambah'),
+        ),
+      ],
     );
   }
 }
